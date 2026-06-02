@@ -447,6 +447,13 @@ class BaseOpenAILLMService(LLMService[OpenAILLMAdapter]):
                 elif hasattr(stream, "aclose"):
                     await stream.aclose()
 
+        # Some OpenAI-compatible providers (e.g., Bulutistan) emit `usage` in
+        # every streaming chunk instead of only the final one (per OpenAI spec).
+        # Emitting metrics on every chunk would inflate token counts massively
+        # downstream. We capture the last seen usage and emit it ONCE after
+        # the stream completes.
+        _final_usage_tokens: LLMTokenUsage | None = None
+
         async with _closing(chunk_stream) as chunk_iter:
             async for chunk in chunk_iter:
                 if chunk.usage:
@@ -460,14 +467,13 @@ class BaseOpenAILLMService(LLMService[OpenAILLMAdapter]):
                         if chunk.usage.completion_tokens_details
                         else None
                     )
-                    tokens = LLMTokenUsage(
+                    _final_usage_tokens = LLMTokenUsage(
                         prompt_tokens=chunk.usage.prompt_tokens,
                         completion_tokens=chunk.usage.completion_tokens,
                         total_tokens=chunk.usage.total_tokens,
                         cache_read_input_tokens=cached_tokens,
                         reasoning_tokens=reasoning_tokens,
                     )
-                    await self.start_llm_usage_metrics(tokens)
 
                 if chunk.model and self.get_full_model_name() != chunk.model:
                     self.set_full_model_name(chunk.model)
@@ -519,6 +525,11 @@ class BaseOpenAILLMService(LLMService[OpenAILLMAdapter]):
                     and chunk.choices[0].delta.audio.get("transcript")
                 ):
                     await self.push_frame(LLMTextFrame(chunk.choices[0].delta.audio["transcript"]))
+
+        # Emit usage metrics ONCE with the final (last seen) usage from the stream.
+        # This avoids over-counting when providers send usage in every chunk.
+        if _final_usage_tokens is not None:
+            await self.start_llm_usage_metrics(_final_usage_tokens)
 
         # if we got a function name and arguments, check to see if it's a function with
         # a registered handler. If so, run the registered callback, save the result to
