@@ -37,4 +37,5 @@ class RealtimeFeedbackType(Enum):
     BOT_STOPPED_SPEAKING = "rtf-bot-stopped-speaking"
     USER_MUTE_STARTED = "rtf-user-mute-started"
     USER_MUTE_STOPPED = "rtf-user-mute-stopped"
+    CALL_STARTED = "rtf-call-started"
     LATENCY_BREAKDOWN = "rtf-latency-breakdown"
